@@ -1,0 +1,38 @@
+# Temporary: generates .github/workflows/actions.lock with gh-actions-lock
+# for the workflow sets under lockgen/, because the CLI can't run in the
+# environment that prepared them. Not meant to be merged.
+name: lockgen
+
+on:
+  push:
+    branches:
+      - tmp-actions-lock-gen
+
+permissions:
+  contents: read
+
+jobs:
+  lockgen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install gh-actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh extension install github/gh-actions-lock --pin v0.5.1
+      - name: Generate lockfiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for d in lockgen/*/; do
+            echo "::group::$d"
+            (cd "$d" && GH_ACTIONS_LOCK_REPO_ROOT="$PWD" gh actions-lock --no-interactive) || echo "::error::lock failed for $d"
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: lockgen
+          path: lockgen/
+          include-hidden-files: true

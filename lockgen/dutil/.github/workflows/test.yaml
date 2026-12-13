@@ -1,0 +1,60 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DATASTORE_EMULATOR_HOST: 127.0.0.1:8080
+  DATASTORE_PROJECT_ID: dutil-test
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          install_components: cloud-firestore-emulator
+
+      - name: Start Datastore emulator
+        run: |
+          gcloud emulators firestore start \
+            --database-mode=datastore-mode \
+            --host-port="${DATASTORE_EMULATOR_HOST}" \
+            > "${RUNNER_TEMP}/datastore-emulator.log" 2>&1 &
+
+          for attempt in {1..30}; do
+            if (echo > /dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+
+          cat "${RUNNER_TEMP}/datastore-emulator.log"
+          exit 1
+
+      - name: Run tests
+        run: go test -cover ./...
