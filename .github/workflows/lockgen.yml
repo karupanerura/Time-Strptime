@@ -31,8 +31,9 @@ jobs:
             (cd "$d" && GH_ACTIONS_LOCK_REPO_ROOT="$PWD" gh actions-lock --no-interactive) || echo "::error::lock failed for $d"
             echo "::endgroup::"
           done
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: lockgen
-          path: lockgen/
-          include-hidden-files: true
+      - name: Print results
+        run: |
+          echo "LOCKGEN-BEGIN"
+          tar czf - lockgen | base64 -w0
+          echo
+          echo "LOCKGEN-END"
