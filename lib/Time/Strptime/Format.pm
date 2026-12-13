@@ -6,7 +6,7 @@ use integer;
 
 use B;
 use Carp ();
-use Time::Local 1.27 qw/timegm/;
+use Time::Local 1.27 qw/timegm_modern/;
 use Encode qw/encode_utf8/;
 use DateTime::Locale;
 use List::MoreUtils qw/uniq/;
@@ -88,9 +88,14 @@ our %DEFAULT_HANDLER = (
     X   => ['UNSUPPORTED'],
     x   => ['UNSUPPORTED'],
     Y   => [year        => q{[0-9]{4}}],
-    y   => ['UNSUPPORTED'],
+    y   => [short_year  => q{[0-9]{2}}],
     Z   => [timezone    => ['[-A-Z0-9]+', '[A-Z][a-z]+(?:/[A-Z][a-z]+)+']],
     z   => [offset      => ['[-+][0-9]{4}', 'Z']],
+);
+
+# types that are converted to another type before calculating epoch
+our %DERIVED_TYPE = (
+    short_year => 'year',
 );
 
 our %FIXED_OFFSET = (
@@ -146,16 +151,12 @@ sub _compile_format {
             my $suffix = quotemeta($3||'');
             $prefix.$self->_assemble_format($2, \@types).$suffix
         }geo;
-        my %types_table = map { $_ => 1 } map {
-            my $t = $_;
-            $t =~ s/^localed_//;
-            $t;
-        } @types;
+        my %types_table = map { $_ => 1 } map { _base_type($_) } @types;
 
         # define vars
         my $vars = join ', ', uniq map { '$'.$_ } map {
-            my $t = $_;
-            $t =~ s/^localed_// ? ($_, $t) : $_;
+            my $t = _base_type($_);
+            $t ne $_ ? ($_, $t) : $_;
         } @types, 'offset', 'epoch';
         my $captures = join ', ', map { '$'.$_ }  @types;
 
@@ -222,12 +223,24 @@ sub _assemble_format {
     }
 }
 
+sub _base_type {
+    my $type = shift;
+    $type =~ s/^localed_//;
+    return $DERIVED_TYPE{$type} || $type;
+}
+
 sub _gen_stash_initialize_src {
     my ($self, $type) = @_;
 
     if ($type eq 'timezone') {
         return <<'EOD';
     $time_zone->set_timezone($timezone);
+EOD
+    }
+    elsif ($type eq 'short_year') {
+        # same as POSIX: 69-99 => 1969-1999, 00-68 => 2000-2068
+        return <<'EOD';
+    $year = $short_year + ($short_year < 69 ? 2000 : 1900);
 EOD
     }
     elsif ($type =~ /^localed_([a-z]+)$/) {
@@ -243,9 +256,11 @@ EOD
 sub _gen_calc_epoch_src {
     my ($self, $types_table) = @_;
 
-    my $pre_process = 'local $Time::Local::Options{no_year_munging} = 1;'."\n";
+    # NOTE: %Time::Local::Options is a lexical variable, so it cannot be changed from outside.
+    #       Use timegm_modern() to pass the full year without the year munging.
+    my $pre_process = '';
     unless ($self->{strict}) {
-        $pre_process .= (' ' x 4).'local $Time::Local::Options{no_range_check} = 1;'."\n";
+        $pre_process .= 'local $Time::Local::Options{no_range_check} = 1;'."\n";
     }
 
     # hour24&minute&second
@@ -259,19 +274,19 @@ sub _gen_calc_epoch_src {
     elsif ($types_table->{year} && $types_table->{month} && $types_table->{day}) {
         return <<EOD;
     $pre_process
-    \$epoch = timegm($second, $minute, $hour, \$day, \$month - 1, \$year - 1900);
+    \$epoch = timegm_modern($second, $minute, $hour, \$day, \$month - 1, \$year);
 EOD
     }
     elsif ($types_table->{year} && $types_table->{month}) {
         return <<EOD;
     $pre_process
-    \$epoch = timegm($second, $minute, $hour, 1, \$month - 1, \$year - 1900);
+    \$epoch = timegm_modern($second, $minute, $hour, 1, \$month - 1, \$year);
 EOD
     }
     elsif ($types_table->{year} && $types_table->{day365}) {
         return <<EOD;
     $pre_process
-    \$epoch = timegm($second, $minute, $hour, 1, 0, \$year - 1900) + (\$day365 - 1) * 60 * 60 * 24;
+    \$epoch = timegm_modern($second, $minute, $hour, 1, 0, \$year) + (\$day365 - 1) * 60 * 60 * 24;
 EOD
     }
 
@@ -472,6 +487,10 @@ Tab space. (ignored)
 =item * %T
 
 Equivalent to %H:%M:%S.
+
+=item * %y
+
+A 2-digit year without century. Values in the range 69-99 refer to years in the twentieth century (1969-1999), and values in the range 00-68 refer to years in the twenty-first century (2000-2068), as POSIX strptime(3) does.
 
 =item * %Y
 
