@@ -16,6 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         perl:
+          - "5.44"
+          - "5.42"
           - "5.40"
           - "5.38"
           - "5.36"
@@ -26,9 +28,11 @@ jobs:
           - "5.16"
     name: Perl ${{ matrix.perl }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup perl
-        uses: shogo82148/actions-setup-perl@v1
+        uses: shogo82148/actions-setup-perl@v1.44.6
         with:
           perl-version: ${{ matrix.perl }}
       - run: perl -V
