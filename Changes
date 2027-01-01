@@ -2,6 +2,9 @@ Revision history for Perl extension Time-Strptime
 
 {{$NEXT}}
 
+    - Support %y (two-digit year, 69-99 => 1969-1999, 00-68 => 2000-2068) (#14)
+    - Fix %Y for years 1900-1999 being shifted by a century by Time::Local year munging
+
 1.03 2018-07-03T15:12:15Z
 
     - fixed tests on no DateTime.pm enviroments
